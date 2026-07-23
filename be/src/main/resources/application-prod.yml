@@ -1,0 +1,10 @@
+email:
+  from-address: ${BREVO_SENDER_EMAIL}
+  provider: brevo
+  brevo:
+    api-key: ${BREVO_API_KEY}
+    api-url: https://api.brevo.com/v3/smtp/email
+
+spring:
+  flyway:
+    clean-disabled: true

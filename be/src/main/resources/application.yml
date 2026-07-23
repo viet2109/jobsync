@@ -1,0 +1,190 @@
+spring:
+  application:
+    name: be
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
+    username: ${POSTGRES_USER}
+    password: ${POSTGRES_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+  rabbitmq:
+    host: ${RABBITMQ_HOST}
+    port: ${RABBITMQ_PORT}
+    username: ${RABBITMQ_USERNAME}
+    password: ${RABBITMQ_PASSWORD}
+    virtual-host: ${RABBITMQ_VHOST}
+    listener:
+      simple:
+        retry:
+          enabled: true
+          max-retries: 3
+          initial-interval: 2000
+        default-requeue-rejected: false
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT}
+      password: ${REDIS_PASSWORD}
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 8
+          min-idle: 2
+          max-wait: 1000ms
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+    validate-on-migrate: true
+    out-of-order: false
+    clean-disabled: true
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        register-health-indicator: true
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 6
+        minimum-number-of-calls: 3
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 80
+        slow-call-duration-threshold: 4s
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 2
+        automatic-transition-from-open-to-half-open-enabled: true
+        record-exceptions:
+          - org.springframework.web.client.ResourceAccessException
+          - org.springframework.web.client.HttpServerErrorException
+          - java.util.concurrent.TimeoutException
+        ignore-exceptions:
+          - org.springframework.web.client.HttpClientErrorException
+    instances:
+      brevoApi:
+        base-config: default
+      cloudinaryAdminApi:
+        base-config: default
+      cloudinaryUploadApi:
+        base-config: default
+        slow-call-duration-threshold: 8s
+      smtpProvider: # ← thêm mới
+        base-config: default
+        sliding-window-size: 4                          # nhỏ hơn — dev traffic thấp, phát hiện lỗi nhanh
+        minimum-number-of-calls: 2
+        wait-duration-in-open-state: 5s                 # mở lại nhanh — feedback loop ngắn khi debug dev
+        record-exceptions:
+          - jakarta.mail.MessagingException              # exception thật của JavaMailSender/SMTP
+          - java.net.ConnectException                    # Mailpit container chưa start
+          - java.net.SocketTimeoutException
+        ignore-exceptions:
+          - jakarta.mail.AuthenticationFailedException    # sai credential — retry vô ích, không phải "service fail"
+
+  retry:
+    configs:
+      default:
+        max-attempts: 3
+        wait-duration: 1s
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        enable-randomized-wait: true
+        randomized-wait-factor: 0.5
+        retry-exceptions:
+          - org.springframework.web.client.ResourceAccessException
+          - org.springframework.web.client.HttpServerErrorException
+        ignore-exceptions:
+          - org.springframework.web.client.HttpClientErrorException
+    instances:
+      brevoApi:
+        base-config: default
+      cloudinaryAdminApi:
+        base-config: default
+      cloudinaryUploadApi:
+        base-config: default
+      smtpProvider: # ← thêm mới
+        base-config: default
+        max-attempts: 2                                 # ít hơn Brevo — SMTP không idempotent rõ ràng như HTTP,
+        # tránh nguy cơ gửi trùng nếu exception xảy ra giữa transaction
+        wait-duration: 2s
+        retry-exceptions:
+          - jakarta.mail.MessagingException
+          - java.net.ConnectException
+          - java.net.SocketTimeoutException
+        ignore-exceptions:
+          - jakarta.mail.AuthenticationFailedException
+
+  # Không khai báo smtpProvider trong ratelimiter và bulkhead:
+  # - RateLimiter: Mailpit không có khái niệm quota (không phải SaaS trả phí)
+  # - Bulkhead: local container cực nhanh (<10ms), không có rủi ro dồn ứ concurrent call
+  ratelimiter:
+    configs:
+      default:
+        register-health-indicator: true
+    instances:
+      brevoApi:
+        base-config: default
+        limit-for-period: 280
+        limit-refresh-period: 1d
+        timeout-duration: 0ms
+      cloudinaryAdminApi:
+        base-config: default
+        limit-for-period: 450
+        limit-refresh-period: 1h
+        timeout-duration: 0ms
+
+  bulkhead:
+    configs:
+      default:
+        max-wait-duration: 200ms
+    instances:
+      brevoApi:
+        base-config: default
+        max-concurrent-calls: 5
+      cloudinaryUploadApi:
+        base-config: default
+        max-concurrent-calls: 8
+
+  timelimiter:
+    configs:
+      default:
+        timeout-duration: 5s
+        cancel-running-future: true
+    instances:
+      cloudinaryUploadApi:
+        base-config: default
+        timeout-duration: 15s
+      # smtpProvider: không khai báo — send() hiện là void đồng bộ, TimeLimiter
+      # chỉ có tác dụng thật với method trả CompletableFuture (đã phân tích ở câu trước)
+
+app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS}
+  token-cleanup:
+    refresh-token:
+      audit-retention-days: 30
+      security-retention-days: 90
+      batch-size: 500
+    email-verification-token:
+      retention-hours: 24
+      batch-size: 500
+    lock-at-most-for: "PT10M"
+    lock-at-least-for: "PT1M"
+
+email:
+  from-name: JobSync
+  default-expiry-minutes: 30
+
+storage:
+  provider: cloudinary
+  cloudinary:
+    cloud-name: ${CLOUDINARY_CLOUD_NAME}
+    api-key: ${CLOUDINARY_API_KEY}
+    api-secret: ${CLOUDINARY_API_SECRET}
+
+jwt:
+  secret: ${JWT_SECRET}
+  access-token-expiry: ${JWT_ACCESS_TOKEN_EXPIRY:900000} # 15 minutes in milliseconds
+  refresh-token-expiry: ${JWT_REFRESH_TOKEN_EXPIRY:604800000} # 7 days in milliseconds
+  issuer: ${JWT_ISSUER:jobsync}

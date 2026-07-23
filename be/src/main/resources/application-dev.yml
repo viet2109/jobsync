@@ -1,0 +1,25 @@
+email:
+  from-address: no-reply@jobsync.dev
+  provider: smtp
+  smtp:
+    host: ${SMTP_HOST}
+    port: ${SMTP_PORT}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    auth: false
+    starttls: false
+
+spring:
+  mail:
+    host: ${email.smtp.host}
+    port: ${email.smtp.port}
+    username: ${email.smtp.username}
+    password: ${email.smtp.password}
+    properties:
+      mail:
+        smtp:
+          auth: ${email.smtp.auth}
+          starttls:
+            enable: ${email.smtp.starttls}
+  flyway:
+    clean-disabled: false
